@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Studio Voice Recorder</title>
+<style>
+  /* Dark theme + mobile friendly */
+  body {
+    background: #121212;
+    color: #d4a95a;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen,
+      Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
+    margin: 0;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+  }
+  h1 {
+    font-weight: 700;
+    font-size: 1.6rem;
+    margin-bottom: 0.2rem;
+  }
+  button {
+    background: #d4a95a;
+    border: none;
+    border-radius: 8px;
+    color: #121212;
+    font-weight: 700;
+    font-size: 1.1rem;
+    padding: 12px 20px;
+    margin: 12px 8px 12px 8px;
+    flex-grow: 1;
+    cursor: pointer;
+    user-select: none;
+  }
+  button:disabled {
+    background: #555;
+    cursor: not-allowed;
+  }
+  .controls {
+    width: 100%;
+    max-width: 480px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+  label {
+    font-size: 0.9rem;
+    margin-top: 16px;
+    display: block;
+    text-align: center;
+  }
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 100%;
+    max-width: 480px;
+    margin-top: 8px;
+    background: #444;
+    height: 8px;
+    border-radius: 8px;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 24px;
+    height: 24px;
+    background: #d4a95a;
+    cursor: pointer;
+    border-radius: 50%;
+    margin-top: -8px;
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
+    background: #d4a95a;
+    cursor: pointer;
+    border-radius: 50%;
+  }
+  .small {
+    font-size: 0.75rem;
+    color: #aaa;
+    margin-top: 4px;
+    text-align: center;
+  }
+  audio {
+    margin-top: 20px;
+    width: 100%;
+    max-width: 480px;
+    border-radius: 8px;
+    outline: none;
+  }
+  .slider-row {
+    width: 100%;
+    max-width: 480px;
+  }
+</style>
+</head>
+<body>
+<h1>Studio Voice Recorder</h1>
+<div class="controls">
+  <button id="btnEnableMic">Enable Mic</button>
+  <button id="btnStartRec" disabled>Start Recording</button>
+  <button id="btnStopRec" disabled>Stop Recording</button>
+</div>
+
+<label for="pitchRange">Pitch shift (semitones): <span id="pitchVal">0</span></label>
+<input id="pitchRange" type="range" min="-12" max="12" value="0" />
+
+<label for="echoToggle"><input id="echoToggle" type="checkbox" /> Echo effect</label>
+<label for="echoDelay">Echo delay (ms): <span id="echoDelayVal">400</span></label>
+<input id="echoDelay" type="range" min="100" max="1200" value="400" />
+
+<label for="eqBass">Bass (Hz): <span id="eqBassVal">100</span></label>
+<input id="eqBass" type="range" min="-15" max="15" value="0" />
+
+<label for="eqMid">Mid (Hz): <span id="eqMidVal">1000</span></label>
+<input id="eqMid" type="range" min="-15" max="15" value="0" />
+
+<label for="eqTreble">Treble (Hz): <span id="eqTrebleVal">5000</span></label>
+<input id="eqTreble" type="range" min="-15" max="15" value="0" />
+
+<label for="compressorToggle"><input id="compressorToggle" type="checkbox" checked /> Compressor</label>
+
+<label for="monitorToggle"><input id="monitorToggle" type="checkbox" /> Live Monitor</label>
+
+<audio id="playback" controls></audio>
+
+<script>
+(async () => {
+  // DOM refs
+  const btnEnableMic = document.getElementById('btnEnableMic');
+  const btnStartRec = document.getElementById('btnStartRec');
+  const btnStopRec = document.getElementById('btnStopRec');
+  const pitchRange = document.getElementById('pitchRange');
+  const pitchVal = document.getElementById('pitchVal');
+  const echoToggle = document.getElementById('echoToggle');
+  const echoDelay = document.getElementById('echoDelay');
+  const echoDelayVal = document.getElementById('echoDelayVal');
+  const eqBass = document.getElementById('eqBass');
+  const eqMid = document.getElementById('eqMid');
+  const eqTreble = document.getElementById('eqTreble');
+  const eqBassVal = document.getElementById('eqBassVal');
+  const eqMidVal = document.getElementById('eqMidVal');
+  const eqTrebleVal = document.getElementById('eqTrebleVal');
+  const compressorToggle = document.getElementById('compressorToggle');
+  const monitorToggle = document.getElementById('monitorToggle');
+  const playback = document.getElementById('playback');
+
+  pitchVal.textContent = pitchRange.value;
+  echoDelayVal.textContent = echoDelay.value;
+  eqBassVal.textContent = eqBass.value;
+  eqMidVal.textContent = eqMid.value;
+  eqTrebleVal.textContent = eqTreble.value;
+
+  // Audio context and nodes
+  let audioCtx = null;
+  let micStream = null;
+  let micSource = null;
+  let pitchNode = null;
+  let eqBassFilter = null;
+  let eqMidFilter = null;
+  let eqTrebleFilter = null;
+  let compressorNode = null;
+  let delayNode = null;
+  let delayGain = null;
+  let feedbackGain = null;
+  let destination = null;
+  let recorder = null;
+  let recordedChunks = [];
+  let mediaStreamDestination = null;
+
+  // AudioWorklet processor code for granular pitch shift
+  const workletCode = `
+  class GranularPitchProcessor extends AudioWorkletProcessor {
+    static get parameterDescriptors() {
+      return [
+        { name: 'pitch', defaultValue: 0, minValue: -12, maxValue: 12, automationRate: 'k-rate' }
+      ];
+    }
+    constructor() {
+      super();
+      this._sampleRate = sampleRate;
+      this._maxBufferSec = 3;
+      this._maxBufferLen = Math.floor(this._sampleRate * this._maxBufferSec);
+      this._buffer = new Float32Array(this._maxBufferLen);
+      this._writeIndex = 0;
+      this._grains = [];
+      this._grainPhase = 0;
+    }
+    process(inputs, outputs, parameters) {
+      const input = inputs[0];
+      const output = outputs[0];
+      if (!input || input.length === 0) return true;
+      const inChan = input[0];
+      const outChan = output[0];
+      const pitchParam = parameters.pitch.length > 0 ? parameters.pitch[0] : 0;
+      const blockSize = outChan.length;
+      const grainSize = Math.floor(0.06 * this._sampleRate);
+      const overlap = 4;
+      const hop = Math.floor(grainSize / overlap);
+      const ratio = Math.pow(2, pitchParam / 12);
+      // write input to circular buffer
+      for (let i=0; i<inChan.length; i++) {
+        this._buffer[this._writeIndex] = inChan[i] || 0;
+        this._writeIndex = (this._writeIndex + 1) % this._maxBufferLen;
+      }
+      for (let i=0; i<blockSize; i++) {
+        if (this._grainPhase <= 0) {
+          const readIndex = (this._writeIndex - 1 + this._maxBufferLen) % this._maxBufferLen;
+          this._grains.push({
+            pos: readIndex,
+            age: 0,
+            size: grainSize,
+            windowSize: grainSize,
+            ratio: ratio
+          });
+          this._grainPhase += hop;
+        }
+        let outS = 0;
+        for (let g=this._grains.length-1; g>=0; g--) {
+          const grain = this._grains[g];
+          const grainSampleIndex = grain.age;
+          if (grainSampleIndex >= grain.size) {
+            this._grains.splice(g, 1);
+            continue;
+          }
+          const readPos = grain.pos + grainSampleIndex * grain.ratio;
+          let idx0 = Math.floor(readPos) % this._maxBufferLen;
+          if (idx0 < 0) idx0 += this._maxBufferLen;
+          let idx1 = (idx0 + 1) % this._maxBufferLen;
+          const frac = readPos - Math.floor(readPos);
+          const s0 = this._buffer[idx0] || 0;
+          const s1 = this._buffer[idx1] || 0;
+          const sample = s0 * (1-frac) + s1 * frac;
+          const w = 0.5 * (1 - Math.cos(2 * Math.PI * grainSampleIndex / (grain.windowSize - 1)));
+          outS += sample * w;
+          grain.age++;
+        }
+        this._grainPhase--;
+        outChan[i] = outS;
+      }
+      if (this._grains.length > 256) this._grains.splice(0, this._grains.length - 128);
+      return true;
+    }
+  }
+  registerProcessor('granular-pitch-processor', GranularPitchProcessor);
+  `;
+
+  function registerWorklet() {
+    return new Promise(async (resolve, reject) => {
+      try {
+        const blob = new Blob([workletCode], {type:'application/javascript'});
+        const url = URL.createObjectURL(blob);
+        await audioCtx.audioWorklet.addModule(url);
+        URL.revokeObjectURL(url);
+        resolve();
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  btnEnableMic.onclick = async () => {
+    if (audioCtx) return; // already enabled
+
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      await registerWorklet();
+
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        }
+      });
+
+      micSource = audioCtx.createMediaStreamSource(micStream);
+
+      pitchNode = new AudioWorkletNode(audioCtx, 'granular-pitch-processor');
+      pitchNode.parameters.get('pitch').value = Number(pitchRange.value);
+
+      eqBassFilter = audioCtx.createBiquadFilter();
+      eqBassFilter.type = 'lowshelf';
+      eqBassFilter.frequency.value = 100;
+      eqBassFilter.gain.value = Number(eqBass.value);
+
+      eqMidFilter = audioCtx.createBiquadFilter();
+      eqMidFilter.type = 'peaking';
+      eqMidFilter.frequency.value = 1000;
+      eqMidFilter.Q.value = 1;
+      eqMidFilter.gain.value = Number(eqMid.value);
+
+      eqTrebleFilter = audioCtx.createBiquadFilter();
+      eqTrebleFilter.type = 'highshelf';
+      eqTrebleFilter.frequency.value = 5000;
+      eqTrebleFilter.gain.value = Number(eqTreble.value);
+
+      compressorNode = audioCtx.createDynamicsCompressor();
+      compressorNode.threshold.value = -30;
+      compressorNode.knee.value = 40;
+      compressorNode.ratio.value = 12;
+      compressorNode.attack.value = 0.005;
+      compressorNode.release.value = 0.25;
+
+      delayNode = audioCtx.createDelay(5);
+      delayNode.delayTime.value = Number(echoDelay.value) / 1000;
+
+      delayGain = audioCtx.createGain();
+      delayGain.gain.value = 0.3;
+
+      feedbackGain = audioCtx.createGain();
+      feedbackGain.gain.value = 0.4;
+
+      // Routing:
+      // micSource -> pitchNode -> EQ chain -> compressor -> delay -> feedback loop -> destination
+      micSource.connect(pitchNode);
+      pitchNode.connect(eqBassFilter);
+      eqBassFilter.connect(eqMidFilter);
+      eqMidFilter.connect(eqTrebleFilter);
+      eqTrebleFilter.connect(compressorNode);
+
+      compressorNode.connect(delayNode);
+      delayNode.connect(delayGain);
+      delayGain.connect(feedbackGain);
+      feedbackGain.connect(delayNode);
+
+      // Mix dry and wet signal
+      delayGain.connect(audioCtx.destination);
+      compressorNode.connect(audioCtx.destination);
+
+      // Destination for recording processed output
+      mediaStreamDestination = audioCtx.createMediaStreamDestination();
+
+      // Connect final chain also to mediaStreamDestination for recording
+      // Mix dry + wet into mediaStreamDestination
+      compressorNode.connect(mediaStreamDestination);
+      delayGain.connect(mediaStreamDestination);
+
+      // Monitor toggle
+      if (monitorToggle.checked) {
+        pitchNode.connect(audioCtx.destination);
+      }
+
+      btnStartRec.disabled = false;
+      btnEnableMic.disabled = true;
+      logStatus('Mic enabled. Ready to record.');
+    } catch (err) {
+      alert('Error accessing microphone: ' + err.message);
+    }
+  };
+
+  pitchRange.oninput = () => {
+    pitchVal.textContent = pitchRange.value;
+    if (pitchNode) pitchNode.parameters.get('pitch').value = Number(pitchRange.value);
+  };
+
+  echoDelay.oninput = () => {
+    echoDelayVal.textContent = echoDelay.value;
+    if (delayNode) delayNode.delayTime.value = Number(echoDelay.value) / 1000;
+  };
+
+  eqBass.oninput = () => {
+    eqBassVal.textContent = eqBass.value;
+    if (eqBassFilter) eqBassFilter.gain.value = Number(eqBass.value);
+  };
+
+  eqMid.oninput = () => {
+    eqMidVal.textContent = eqMid.value;
+    if (eqMidFilter) eqMidFilter.gain.value = Number(eqMid.value);
+  };
+
+  eqTreble.oninput = () => {
+    eqTrebleVal.textContent = eqTreble.value;
+    if (eqTrebleFilter) eqTrebleFilter.gain.value = Number(eqTreble.value);
+  };
+
+  compressorToggle.onchange = () => {
+    if (compressorNode) {
+      if (compressorToggle.checked) {
+        eqTrebleFilter.disconnect();
+        eqTrebleFilter.connect(compressorNode);
+      } else {
+        eqTrebleFilter.disconnect();
+        eqTrebleFilter.connect(audioCtx.destination);
+      }
+    }
+  };
+
+  echoToggle.onchange = () => {
+    if (delayNode && compressorNode) {
+      if (echoToggle.checked) {
+        compressorNode.disconnect();
+        compressorNode.connect(delayNode);
+        delayNode.connect(delayGain);
+        delayGain.connect(feedbackGain);
+        feedbackGain.connect(delayNode);
+        delayGain.connect(audioCtx.destination);
+      } else {
+        compressorNode.disconnect();
+        compressorNode.connect(audioCtx.destination);
+        delayNode.disconnect();
+        delayGain.disconnect();
+        feedbackGain.disconnect();
+      }
+    }
+  };
+
+  monitorToggle.onchange = () => {
+    if (!audioCtx || !pitchNode) return;
+    if (monitorToggle.checked) {
+      pitchNode.connect(audioCtx.destination);
+    } else {
+      pitchNode.disconnect(audioCtx.destination);
+    }
+  };
+
+  btnStartRec.onclick = () => {
+    if (!mediaStreamDestination) {
+      alert('Enable mic first.');
+      return;
+    }
+    recordedChunks = [];
+    try {
+      recorder = new MediaRecorder(mediaStreamDestination.stream, { mimeType: 'audio/webm' });
+    } catch {
+      recorder = new MediaRecorder(mediaStreamDestination.stream);
+    }
+    recorder.ondataavailable = e => {
+      if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      const blob = new Blob(recordedChunks, { type: recordedChunks[0]?.type || 'audio/webm' });
+      const url = URL.createObjectURL(blob);
+      playback.src = url;
+      playback.play();
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'recording.webm';
+      a.click();
+    };
+    recorder.start();
+    btnStartRec.disabled = true;
+    btnStopRec.disabled = false;
+    logStatus('Recording...');
+  };
+
+  btnStopRec.onclick = () => {
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.stop();
+      btnStartRec.disabled = false;
+      btnStopRec.disabled = true;
+      logStatus('Recording stopped.');
+    }
+  };
+
+  function logStatus(msg) {
+    console.log(msg);
+  }
+})();
+</script>
+</body>
+</html>
